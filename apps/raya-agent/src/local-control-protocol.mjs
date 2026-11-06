@@ -10,6 +10,12 @@ function stablePayload({ version, instanceId, challenge, requestId, operation })
   return JSON.stringify({ version, instanceId, challenge, requestId, operation });
 }
 
+function assertTimestamp(now) {
+  if (typeof now !== 'number' || !Number.isFinite(now)) {
+    throw new TypeError('Timestamp must be a finite number');
+  }
+}
+
 export function createControlChallenge() {
   return randomBytes(32).toString('hex');
 }
@@ -38,8 +44,11 @@ export function parseControlFrame(buffer) {
 export class ControlAuthenticator {
   #secret;
   #instanceId;
+  #challengeTtlMs;
+  #maxEntries;
   #challenges = new Map();
   #usedRequests = new Map();
+  #disposed = false;
 
   constructor({ secret, instanceId, challengeTtlMs = 15_000, maxEntries = 256 } = {}) {
     if (!Buffer.isBuffer(secret) || secret.length !== 32) throw new TypeError('Control secret must be 32 random bytes');
@@ -48,19 +57,23 @@ export class ControlAuthenticator {
     if (!Number.isInteger(maxEntries) || maxEntries < 8 || maxEntries > 4096) throw new RangeError('Invalid replay cache capacity');
     this.#secret = Buffer.from(secret);
     this.#instanceId = instanceId;
-    this.challengeTtlMs = challengeTtlMs;
-    this.maxEntries = maxEntries;
+    this.#challengeTtlMs = challengeTtlMs;
+    this.#maxEntries = maxEntries;
   }
 
   issueChallenge(now = Date.now()) {
+    this.#assertActive();
+    assertTimestamp(now);
     this.#prune(now);
-    if (this.#challenges.size >= this.maxEntries) throw new Error('Challenge capacity reached');
+    if (this.#challenges.size >= this.#maxEntries) throw new Error('Challenge capacity reached');
     const challenge = createControlChallenge();
-    this.#challenges.set(challenge, now + this.challengeTtlMs);
+    this.#challenges.set(challenge, now + this.#challengeTtlMs);
     return challenge;
   }
 
   verify(message, now = Date.now()) {
+    this.#assertActive();
+    assertTimestamp(now);
     this.#prune(now);
     if (!message || typeof message !== 'object' || Array.isArray(message)) return false;
     const { version, instanceId, challenge, requestId, operation, proof } = message;
@@ -71,13 +84,25 @@ export class ControlAuthenticator {
     if (typeof proof !== 'string' || !TOKEN_RE.test(proof)) return false;
     const expiresAt = this.#challenges.get(challenge);
     if (expiresAt === undefined || expiresAt <= now || this.#usedRequests.has(requestId)) return false;
-    if (this.#usedRequests.size >= this.maxEntries) return false;
+    if (this.#usedRequests.size >= this.#maxEntries) return false;
     const expected = Buffer.from(createControlProof(this.#secret, { version, instanceId, challenge, requestId, operation }), 'hex');
     const supplied = Buffer.from(proof, 'hex');
     if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) return false;
     this.#challenges.delete(challenge);
-    this.#usedRequests.set(requestId, now + this.challengeTtlMs);
+    this.#usedRequests.set(requestId, now + this.#challengeTtlMs);
     return true;
+  }
+
+  dispose() {
+    if (this.#disposed) return;
+    this.#secret.fill(0);
+    this.#challenges.clear();
+    this.#usedRequests.clear();
+    this.#disposed = true;
+  }
+
+  #assertActive() {
+    if (this.#disposed) throw new Error('Control authenticator has been disposed');
   }
 
   #prune(now) {
