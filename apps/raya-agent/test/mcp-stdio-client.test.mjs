@@ -11,3 +11,8 @@ test('rejects unsafe command argument shape', () => {
   assert.throws(() => McpStdioClient.start({command:'node',args:'server.mjs'}),/array of strings/);
   assert.throws(() => McpStdioClient.start({command:'',args:[]}),/command is required/);
 });
+test('close waits for child exit and enforces bounded termination', async () => {
+ const client=McpStdioClient.start({command:process.execPath,args:['-e','setInterval(()=>{},1000)'],closeTimeoutMs:100});
+ const started=Date.now();const exit=await client.close();
+ assert.ok(Date.now()-started<3000);assert.ok(exit.signal || exit.code!==null);
+});

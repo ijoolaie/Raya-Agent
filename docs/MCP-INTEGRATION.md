@@ -3,19 +3,19 @@
 ## Implemented
 
 - MCP stdio initialize, initialized notification and tools/list.
-- Bounded JSONL framing, stderr capture and request timeouts.
-- Transport-level tools/call with AbortSignal cancellation and late-response handling.
-- ReadOnlyToolExecutor with an explicit tool allowlist, live inputSchema validation, policy checks, bounded timeout and 1 MiB result limit.
-- Required injected audit sink. DurableAuditStore provides serialized JSONL append, fsync, bounded record/file sizes, rotation, strict field redaction, startup integrity verification and fail-closed handling of truncated/corrupt active logs.
-- Audit storage requires an explicit directory; recommended default is the ignored project-local `.raya-agent/audit` directory. On Windows, Node file mode bits are best-effort and do not replace a reviewed NTFS ACL.
-- Audit records use per-record SHA-256 checksums for corruption detection, not tamper-proof authentication. Rotated archives are not yet verified during startup.
-- Tests cover tool invocation, cancellation, transport recovery, allowlist enforcement, schema validation and audit events.
+- Bounded JSONL framing, stderr capture, request timeouts, cancellation and late-response handling.
+- Bounded client shutdown: close stdin, wait for process exit, then terminate after a finite grace period and await exit.
+- McpRuntimeSupervisor serializes concurrent start/stop transitions, initializes audit storage before spawning MCP, validates the live catalog, and cleans up failed starts.
+- DurableAuditStore serializes writes, fsyncs each JSONL record, enforces size bounds and rotation, redacts to a strict event schema, and verifies the active log and all retained rotated archives on startup.
+- Per-record SHA-256 checksums detect accidental corruption; they are not keyed signatures and do not prevent a local attacker from rewriting records and checksums.
+- ReadOnlyToolExecutor enforces an explicit allowlist, live inputSchema validation, policy checks, bounded timeout and a 1 MiB result limit. The supervisor keeps its executor private and exposes no tool invocation method.
+- Audit storage requires an explicit directory; recommended local default is the ignored project-local `.raya-agent/audit` directory. Windows Node mode bits are best-effort and do not replace a reviewed NTFS ACL.
 
 ## Runtime boundary
 
-The executor and tools/call transport are testable library components only. They are not connected to the Agent CLI or planner. getAgentStatus() remains toolExecutionEnabled=false and orchestrationEnabled=false. No operational tool was invoked through Raya Agent; the live MCP server was used only for initialize and tools/list schema discovery.
+The supervisor is a library component and is not connected to the Agent CLI or planner. getAgentStatus() remains toolExecutionEnabled=false and orchestrationEnabled=false. No operational tool was invoked through Raya Agent; the live MCP server was used only for initialize and tools/list schema discovery.
 
-Durable audit storage is implemented as a library component but is not wired into the CLI/runtime. Audit integrity checks detect accidental corruption in the active file; they do not provide tamper-proof storage or authenticate the writer. No automatic retry occurs after timeout or cancellation because the remote operation may have completed before its response was lost. MCP filesystem confinement Phase 1 remains unaccepted; this executor is not a security sandbox.
+The audit store is connected to the supervisor-created read-only executor, but that executor remains private and cannot be invoked through the current public supervisor API. Audit storage has not undergone NTFS ACL or independent privacy/security review. No automatic restart is performed: a caller must explicitly start again after a failed or stopped process. No automatic retry occurs after a timed-out/cancelled operation because the remote operation may have completed before its response was lost. MCP filesystem confinement Phase 1 remains unaccepted; this is not a security sandbox.
 
 ## Inspection
 
@@ -23,10 +23,11 @@ From apps/raya-agent run npm run inspect-mcp. It launches packages/raya-mcp/serv
 
 ## Remaining gates
 
-- Graphical approval UX and OS identity attestation.
-- Audit-store integration into a supervised runtime, rotated-archive verification, NTFS ACL review and independent privacy/security review.
+- Supervised runtime integration with CLI and explicit user lifecycle controls.
+- OS-level ACL review and independent privacy/security review of audit storage.
+- Authenticated/tamper-evident audit chain and multi-process writer coordination.
+- Reconnect/restart policy, health monitoring and Windows lifecycle policy.
 - Retry/idempotency semantics and partial-failure recovery.
-- Reconnect/restart and Windows lifecycle policy.
 - Security acceptance of production filesystem confinement in Raya MCP.
 
 Operational execution remains disabled until these gates are resolved.

@@ -56,3 +56,11 @@ test('audit store requires explicit location and initialization', async t => {
   const store = new DurableAuditStore({ directory });
   await assert.rejects(() => store.append(event()), /not initialized/);
 });
+test('audit store verifies rotated archives during recovery', async t => {
+ const { directory, store } = await fixture(t, { maxBytes: 8192, rotations: 2 });
+ for (let i = 0; i < 80; i++) await store.append(event({ timestamp: new Date(Date.now() + i).toISOString() }));
+ const archive = path.join(directory, 'events.jsonl.1');
+ const contents = await readFile(archive, 'utf8');
+ await (await import('node:fs/promises')).writeFile(archive, contents.replace('"risk":"low"', '"risk":"high"'));
+ await assert.rejects(() => new DurableAuditStore({ directory, maxBytes: 8192, rotations: 2 }).initialize(), /integrity/);
+});
