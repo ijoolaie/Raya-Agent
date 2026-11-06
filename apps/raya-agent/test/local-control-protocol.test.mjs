@@ -73,13 +73,15 @@ test('constructor rejects weak secrets, invalid identifiers, and invalid limits'
   assert.throws(() => new ControlAuthenticator({ secret: secret(), instanceId, maxEntries: 7 }), /capacity/);
 });
 
-test('configuration is private and cannot be mutated after construction', () => {
-  const auth = new ControlAuthenticator({ secret: secret(), instanceId, challengeTtlMs: 1000, maxEntries: 8 });
-  assert.equal('challengeTtlMs' in auth, false);
-  assert.equal('maxEntries' in auth, false);
+test('configuration mutation cannot change private TTL or cache capacity', () => {
+  const secretValue = secret();
+  const auth = new ControlAuthenticator({ secret: secretValue, instanceId, challengeTtlMs: 1000, maxEntries: 8 });
   auth.challengeTtlMs = 1;
   auth.maxEntries = 0;
-  assert.equal(auth.issueChallenge(100), auth.issueChallenge(100) !== undefined ? auth.issueChallenge(100) : '');
+  const message = signed(auth, instanceId, secretValue, 'status', 'abcdef0123456789abcdef01', 100);
+  assert.equal(auth.verify(message, 1099), true, 'the configured one-second TTL remains in force');
+  for (let i = 0; i < 8; i++) assert.doesNotThrow(() => auth.issueChallenge(200));
+  assert.throws(() => auth.issueChallenge(200), /capacity reached/);
 });
 
 test('rejects non-finite timestamps', () => {
