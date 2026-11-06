@@ -5,7 +5,10 @@
   "type": "module",
   "description": "Raya Agent bootstrap and orchestration runtime",
   "scripts": {
-    "start": "node src/index.mjs",
+    "start": "node src/index.mjs start",
+    "status": "node src/index.mjs status",
+    "stop": "node src/index.mjs stop",
+    "inspect": "node src/index.mjs inspect",
     "inspect-mcp": "node src/inspect-mcp.mjs",
     "test": "node --test"
   },
