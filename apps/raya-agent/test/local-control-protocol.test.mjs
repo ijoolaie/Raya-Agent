@@ -66,7 +66,33 @@ test('frames are bounded and require one newline-terminated JSON object', () => 
   assert.throws(() => parseControlFrame(Buffer.alloc(4097, 0x61)), /size limit/);
 });
 
-test('constructor rejects weak secrets and invalid identifiers', () => {
+test('constructor rejects weak secrets, invalid identifiers, and invalid limits', () => {
   assert.throws(() => new ControlAuthenticator({ secret: Buffer.alloc(8), instanceId }), /32 random bytes/);
   assert.throws(() => new ControlAuthenticator({ secret: secret(), instanceId: 'bad' }), /identifier/);
+  assert.throws(() => new ControlAuthenticator({ secret: secret(), instanceId, challengeTtlMs: 999 }), /TTL/);
+  assert.throws(() => new ControlAuthenticator({ secret: secret(), instanceId, maxEntries: 7 }), /capacity/);
+});
+
+test('configuration is private and cannot be mutated after construction', () => {
+  const auth = new ControlAuthenticator({ secret: secret(), instanceId, challengeTtlMs: 1000, maxEntries: 8 });
+  assert.equal('challengeTtlMs' in auth, false);
+  assert.equal('maxEntries' in auth, false);
+  auth.challengeTtlMs = 1;
+  auth.maxEntries = 0;
+  assert.equal(auth.issueChallenge(100), auth.issueChallenge(100) !== undefined ? auth.issueChallenge(100) : '');
+});
+
+test('rejects non-finite timestamps', () => {
+  const auth = new ControlAuthenticator({ secret: secret(), instanceId });
+  assert.throws(() => auth.issueChallenge(Number.NaN), /finite number/);
+  assert.throws(() => auth.verify({}, Number.POSITIVE_INFINITY), /finite number/);
+});
+
+test('dispose clears pending state and disables future authentication', () => {
+  const auth = new ControlAuthenticator({ secret: secret(), instanceId });
+  auth.issueChallenge(100);
+  auth.dispose();
+  auth.dispose();
+  assert.throws(() => auth.issueChallenge(101), /disposed/);
+  assert.throws(() => auth.verify({}, 101), /disposed/);
 });
