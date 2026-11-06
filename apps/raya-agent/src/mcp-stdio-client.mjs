@@ -1,72 +1,19 @@
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
-
-const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
-
+const DEFAULT_PROTOCOL_VERSION='2025-06-18';
 export class McpStdioClient {
-  #child; #decoder = new StringDecoder('utf8'); #buffer = ''; #nextId = 1; #pending = new Map(); #closed = false; #stderr = '';
-  constructor(child, { requestTimeoutMs = 10000 } = {}) {
-    this.#child = child; this.requestTimeoutMs = requestTimeoutMs;
-    child.stdout.on('data', chunk => this.#onStdout(chunk));
-    child.stderr.on('data', chunk => { this.#stderr = (this.#stderr + chunk.toString('utf8')).slice(-8192); });
-    child.on('error', error => this.#failAll(error));
-    child.on('exit', (code, signal) => this.#failAll(new Error('MCP server exited (code=' + code + ', signal=' + signal + ')')));
-  }
-  static start({ command, args = [], cwd, env = process.env, requestTimeoutMs } = {}) {
-    if (typeof command !== 'string' || !command.trim()) throw new TypeError('A non-empty MCP command is required');
-    if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string')) throw new TypeError('MCP args must be an array of strings');
-    const safeEnv = {};
-    for (const key of ['PATH','SystemRoot','WINDIR','TEMP','TMP','HOME','USERPROFILE','MCP_ALLOWED_ROOTS']) if (typeof env[key] === 'string') safeEnv[key] = env[key];
-    const child = spawn(command, args, { cwd, env: safeEnv, shell: false, windowsHide: true, stdio: ['pipe','pipe','pipe'] });
-    return new McpStdioClient(child, { requestTimeoutMs });
-  }
-  get stderrTail() { return this.#stderr; }
-  async initialize({ protocolVersion = DEFAULT_PROTOCOL_VERSION } = {}) {
-    const result = await this.#request('initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'Raya Agent', version: '0.1.0' } });
-    if (!result || typeof result !== 'object' || typeof result.protocolVersion !== 'string') throw new Error('MCP initialize returned an invalid result');
-    await this.#notify('notifications/initialized');
-    return Object.freeze(result);
-  }
-  async listTools() {
-    const result = await this.#request('tools/list', {});
-    if (!result || !Array.isArray(result.tools)) throw new Error('MCP tools/list returned an invalid result');
-    return result.tools;
-  }
-  async close() {
-    if (this.#closed) return; this.#closed = true; this.#failAll(new Error('MCP client closed'));
-    if (this.#child.stdin.writable) this.#child.stdin.end();
-    const child = this.#child;
-    if (child.exitCode === null && child.signalCode === null) { const timer = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); }, 1500); timer.unref?.(); }
-  }
-  #request(method, params) {
-    if (this.#closed) return Promise.reject(new Error('MCP client is closed'));
-    const id = this.#nextId++;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.#pending.delete(id); reject(new Error('MCP request timed out: ' + method)); }, this.requestTimeoutMs); timer.unref?.();
-      this.#pending.set(id, { resolve, reject, timer, method });
-      this.#send({ jsonrpc: '2.0', id, method, params }).catch(error => { const pending=this.#pending.get(id); if(pending){this.#pending.delete(id);clearTimeout(pending.timer);pending.reject(error);} });
-    });
-  }
-  #notify(method, params) { if (this.#closed) return Promise.reject(new Error('MCP client is closed')); return this.#send({ jsonrpc: '2.0', method, ...(params ? { params } : {}) }); }
-  #send(message) { return new Promise((resolve,reject) => { if(!this.#child.stdin.writable) return reject(new Error('MCP server stdin is not writable')); this.#child.stdin.write(JSON.stringify(message)+'\n', error => error ? reject(error) : resolve()); }); }
-  #onStdout(chunk) {
-    this.#buffer += this.#decoder.write(chunk);
-    if (this.#buffer.length > 1048576) { this.#failAll(new Error('MCP stdout frame buffer exceeded 1 MiB')); this.#child.kill(); return; }
-    for (;;) {
-      const newline=this.#buffer.indexOf('\n'); if(newline<0) break;
-      const line=this.#buffer.slice(0,newline).trim(); this.#buffer=this.#buffer.slice(newline+1); if(!line) continue;
-      let message; try { message=JSON.parse(line); } catch { this.#failAll(new Error('MCP server emitted invalid JSON on stdout')); this.#child.kill(); return; }
-      if(message?.id===undefined || message?.id===null) continue;
-      const pending=this.#pending.get(message.id); if(!pending) continue;
-      this.#pending.delete(message.id); clearTimeout(pending.timer);
-      if(message.error) pending.reject(new Error('MCP '+pending.method+' failed: '+(message.error.message || 'unknown error'))); else pending.resolve(message.result);
-    }
-  }
-  #failAll(error) { for(const [id,pending] of this.#pending){clearTimeout(pending.timer);pending.reject(error);this.#pending.delete(id);} }
+ #child; #decoder=new StringDecoder('utf8'); #buffer=''; #nextId=1; #pending=new Map(); #closed=false; #stderr='';
+ constructor(child,{requestTimeoutMs=10000}={}){this.#child=child;this.requestTimeoutMs=requestTimeoutMs;child.stdout.on('data',c=>this.#onStdout(c));child.stderr.on('data',c=>{this.#stderr=(this.#stderr+c.toString('utf8')).slice(-8192);});child.on('error',e=>this.#failAll(e));child.on('exit',(code,signal)=>this.#failAll(new Error('MCP server exited (code='+code+', signal='+signal+')')));}
+ static start({command,args=[],cwd,env=process.env,requestTimeoutMs}={}){if(typeof command!=='string'||!command.trim())throw new TypeError('A non-empty MCP command is required');if(!Array.isArray(args)||args.some(x=>typeof x!=='string'))throw new TypeError('MCP args must be an array of strings');const safeEnv={};for(const k of ['PATH','SystemRoot','WINDIR','TEMP','TMP','HOME','USERPROFILE','MCP_ALLOWED_ROOTS'])if(typeof env[k]==='string')safeEnv[k]=env[k];return new McpStdioClient(spawn(command,args,{cwd,env:safeEnv,shell:false,windowsHide:true,stdio:['pipe','pipe','pipe']}),{requestTimeoutMs});}
+ get stderrTail(){return this.#stderr;}
+ async initialize({protocolVersion=DEFAULT_PROTOCOL_VERSION}={}){const r=await this.#request('initialize',{protocolVersion,capabilities:{},clientInfo:{name:'Raya Agent',version:'0.1.0'}});if(!r||typeof r!=='object'||typeof r.protocolVersion!=='string')throw new Error('MCP initialize returned an invalid result');await this.#notify('notifications/initialized');return Object.freeze(r);}
+ async listTools(){const r=await this.#request('tools/list',{});if(!r||!Array.isArray(r.tools))throw new Error('MCP tools/list returned an invalid result');return r.tools;}
+ async callTool(name,args,{signal,timeoutMs=this.requestTimeoutMs}={}){if(typeof name!=='string'||!name.trim())throw new TypeError('Tool name is required');if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>120000)throw new RangeError('Tool timeout must be between 1 and 120000 ms');const result=await this.#request('tools/call',{name,arguments:args},{signal,timeoutMs});if(!result||typeof result!=='object')throw new Error('MCP tools/call returned an invalid result');return result;}
+ async close(){if(this.#closed)return;this.#closed=true;this.#failAll(new Error('MCP client closed'));if(this.#child.stdin.writable)this.#child.stdin.end();const child=this.#child;if(child.exitCode===null&&child.signalCode===null){const timer=setTimeout(()=>{if(child.exitCode===null&&child.signalCode===null)child.kill();},1500);timer.unref?.();}}
+ #request(method,params,{signal,timeoutMs=this.requestTimeoutMs}={}){if(this.#closed)return Promise.reject(new Error('MCP client is closed'));if(signal?.aborted)return Promise.reject(signal.reason||new Error('Operation aborted'));const id=this.#nextId++;return new Promise((resolve,reject)=>{const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',onAbort);};const finish=(fn,value)=>{if(!this.#pending.has(id))return;this.#pending.delete(id);cleanup();fn(value);};const onAbort=()=>{finish(reject,signal.reason||new Error('Operation aborted'));this.#notify('notifications/cancelled',{requestId:id,reason:'client cancellation'}).catch(()=>{});};const timer=setTimeout(()=>finish(reject,new Error('MCP request timed out: '+method)),timeoutMs);timer.unref?.();this.#pending.set(id,{resolve:v=>finish(resolve,v),reject:e=>finish(reject,e),timer,cleanup,method});signal?.addEventListener('abort',onAbort,{once:true});this.#send({jsonrpc:'2.0',id,method,params}).catch(e=>finish(reject,e));});}
+ #notify(method,params){if(this.#closed)return Promise.reject(new Error('MCP client is closed'));return this.#send({jsonrpc:'2.0',method,params});}
+ #send(message){return new Promise((resolve,reject)=>{if(!this.#child.stdin.writable)return reject(new Error('MCP server stdin is not writable'));this.#child.stdin.write(JSON.stringify(message)+'\n',e=>e?reject(e):resolve());});}
+ #onStdout(chunk){this.#buffer+=this.#decoder.write(chunk);if(this.#buffer.length>1048576){this.#failAll(new Error('MCP stdout frame buffer exceeded 1 MiB'));this.#child.kill();return;}for(;;){const n=this.#buffer.indexOf('\n');if(n<0)break;const line=this.#buffer.slice(0,n).trim();this.#buffer=this.#buffer.slice(n+1);if(!line)continue;let m;try{m=JSON.parse(line);}catch{this.#failAll(new Error('MCP server emitted invalid JSON on stdout'));this.#child.kill();return;}if(m?.id===undefined||m?.id===null)continue;const p=this.#pending.get(m.id);if(!p)continue;if(m.error)p.reject(new Error('MCP '+p.method+' failed: '+(m.error.message||'unknown error')));else p.resolve(m.result);}}
+ #failAll(error){for(const [id,p]of this.#pending){p.cleanup();p.reject(error);this.#pending.delete(id);}}
 }
-
-export async function connectAndListTools(options) {
-  const client=McpStdioClient.start(options);
-  try { const serverInfo=await client.initialize(); const tools=await client.listTools(); return {client,serverInfo,tools}; }
-  catch(error){await client.close();throw error;}
-}
+export async function connectAndListTools(options){const client=McpStdioClient.start(options);try{const serverInfo=await client.initialize();const tools=await client.listTools();return{client,serverInfo,tools};}catch(e){await client.close();throw e;}}
