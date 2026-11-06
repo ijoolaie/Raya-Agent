@@ -27,3 +27,4 @@ build/
 **/*.lib
 **/*.exp
 **/*.node
+.raya-agent/

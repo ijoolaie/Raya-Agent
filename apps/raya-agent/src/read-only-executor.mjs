@@ -12,16 +12,18 @@ export class ReadOnlyToolExecutor{
   if(signal?.aborted)throw signal.reason||new Error('Operation aborted');
   const started=Date.now();const base={tool:toolName,risk:decision.risk,argumentKeys:Object.keys(args).sort(),timestamp:new Date(started).toISOString()};
   await this.audit(Object.freeze({...base,event:'started'}));
+  let bounded;
   try{
    const result=await this.client.callTool(toolName,args,{signal,timeoutMs});
    if(result.isError)throw new Error('MCP tool reported an execution error');
-   const bounded=safeSummary(result);
-   await this.audit(Object.freeze({...base,event:'completed',durationMs:Date.now()-started,resultBytes:Buffer.byteLength(JSON.stringify(bounded),'utf8')}));
-   return bounded;
+   bounded=safeSummary(result);
   }catch(error){
-   await this.audit(Object.freeze({...base,event:signal?.aborted?'cancelled':'failed',durationMs:Date.now()-started,errorClass:error?.name||'Error'}));
+   try{await this.audit(Object.freeze({...base,event:signal?.aborted?'cancelled':'failed',durationMs:Date.now()-started,errorClass:error?.name||'Error'}));}
+   catch(auditError){error.auditError=auditError;}
    throw error;
   }
+  await this.audit(Object.freeze({...base,event:'completed',durationMs:Date.now()-started,resultBytes:Buffer.byteLength(JSON.stringify(bounded),'utf8')}));
+  return bounded;
  }
 }
 export { SAFE_READ_ONLY_TOOLS };

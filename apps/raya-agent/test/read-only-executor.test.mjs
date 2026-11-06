@@ -30,4 +30,14 @@ test('read-only executor enforces cancellation and maximum timeout',async()=>{
  controller.abort(new Error('user cancelled'));await assert.rejects(pending,/user cancelled/);
  assert.equal(events.at(-1).event,'cancelled');
  await assert.rejects(()=>runner.execute({toolName:'file_read',args:{path:'a'},timeoutMs:31000}),/timeout/);
+});test('audit start failure prevents invocation; completion audit failure is not mislabeled as tool failure',async()=>{
+ const policy=new ToolPolicy({rules:{file_read:{risk:'low',approval:'not-required',effect:'read-only'}}});
+ let calls=0;const client={callTool:async()=>{calls++;return {content:[]};}};
+ const startFail=new ReadOnlyToolExecutor({client,tools:[{name:'file_read',inputSchema:schema}],policy,audit:async()=>{throw new Error('disk unavailable');}});
+ await assert.rejects(()=>startFail.execute({toolName:'file_read',args:{path:'x'}}),/disk unavailable/);
+ assert.equal(calls,0);
+ const events=[];let writes=0;
+ const completionFail=new ReadOnlyToolExecutor({client,tools:[{name:'file_read',inputSchema:schema}],policy,audit:async e=>{events.push(e.event);if(++writes===2)throw new Error('completion write failed');}});
+ await assert.rejects(()=>completionFail.execute({toolName:'file_read',args:{path:'x'}}),/completion write failed/);
+ assert.equal(calls,1);assert.deepEqual(events,['started','completed']);
 });
