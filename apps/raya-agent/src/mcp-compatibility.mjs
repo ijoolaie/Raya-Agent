@@ -1,4 +1,5 @@
 import { validateToolSchema } from './tool-arguments.mjs';
+import { SAFE_READ_ONLY_TOOLS } from './read-only-executor.mjs';
 
 const DEFAULT_PROTOCOL_VERSIONS = Object.freeze(['2025-06-18']);
 const MAX_TOOLS = 500;
@@ -28,8 +29,8 @@ export function assessMcpCompatibility({ initializeResult, tools, policy, suppor
     protocolVersion: typeof protocolVersion === 'string' ? protocolVersion : null,
     serverInfo: serverInfo && typeof serverInfo === 'object' ? Object.freeze({ name: serverInfo.name ?? null, version: serverInfo.version ?? null }) : null,
     toolCount: Array.isArray(tools) ? tools.length : 0,
-    eligibleReadOnlyCount: assessments.filter(item => item.schemaState === 'supported' && item.policyState === 'classified' && item.approval === 'not-required' && item.effect === 'read-only').length,
-    disabledToolCount: assessments.filter(item => item.schemaState !== 'supported' || item.policyState !== 'classified').length,
+    eligibleReadOnlyCount: assessments.filter(item => SAFE_READ_ONLY_TOOLS.has(item.name) && item.schemaState === 'supported' && item.policyState === 'classified' && item.approval === 'not-required' && item.effect === 'read-only').length,
+    disabledToolCount: assessments.filter(item => !SAFE_READ_ONLY_TOOLS.has(item.name) || item.schemaState !== 'supported' || item.policyState !== 'classified').length,
     errors: Object.freeze(errors),
     tools: Object.freeze(assessments)
   });
