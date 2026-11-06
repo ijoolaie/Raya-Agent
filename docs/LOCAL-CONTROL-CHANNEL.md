@@ -10,7 +10,7 @@ Allow a separately launched CLI process to request a graceful stop of the foregr
 
 Use a per-instance local IPC endpoint owned by the supervisor process. On Windows, the initial implementation candidate is a named pipe created by Node's `node:net` server. The endpoint name must be derived from a cryptographically random instance identifier and must not contain user-controlled path fragments. The owner process remains the only process allowed to call `supervisor.stop()`.
 
-The protocol primitive in `apps/raya-agent/src/local-control-protocol.mjs` now provides bounded newline-delimited JSON framing, a 32-byte in-memory secret, per-instance challenges, HMAC-SHA256 proofs, constant-time proof comparison, one-time challenge consumption, expiry checks, and bounded replay-cache state. This module is not connected to an IPC transport.
+The protocol primitive in `apps/raya-agent/src/local-control-protocol.mjs` provides bounded newline-delimited JSON framing, a 32-byte in-memory secret, per-instance challenges, HMAC-SHA256 proofs, constant-time proof comparison, one-time challenge consumption, expiry checks, and bounded replay-cache state. Its TTL and cache-capacity configuration are held in private fields; timestamps must be finite; `dispose()` clears pending state and best-effort zeroes the in-memory secret buffer. This module is not connected to an IPC transport. Buffer zeroing is best-effort and is not a guarantee that all runtime copies of secret material are erased.
 
 A client request is a bounded, newline-delimited JSON message with:
 - protocol version;
