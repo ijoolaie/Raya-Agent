@@ -6,6 +6,7 @@
   "description": "Raya Agent bootstrap and orchestration runtime",
   "scripts": {
     "start": "node src/index.mjs",
+    "inspect-mcp": "node src/inspect-mcp.mjs",
     "test": "node --test"
   },
   "engines": {
