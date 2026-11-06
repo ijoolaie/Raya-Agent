@@ -60,18 +60,18 @@ export class McpRuntimeSupervisor {
       this.state = 'running';
       this.#emit({ state: this.state, timestamp: new Date().toISOString(), pid: client.pid, toolCount: tools.length });
 
-      if (exitWatch) {
-        exitWatch.then(result => this.#handleUnexpectedExit(client, generation, result)).catch(() => {});
-      }
+      if (exitWatch) exitWatch.then(result => this.#handleUnexpectedExit(client, generation, result)).catch(() => {});
       return this.status();
     } catch (error) {
-      if (client) await client.close().catch(() => {});
+      let cleanup = null;
+      if (client) cleanup = await client.close().catch(closeError => ({ terminationUnconfirmed: true, errorClass: closeError?.name || 'Error' }));
       if (this.#generation === generation) {
         this.#executor = null;
-        this.client = null;
+        this.client = cleanup?.terminationUnconfirmed ? client : null;
+        this.lastExit = cleanup?.terminationUnconfirmed ? cleanup : this.lastExit;
         this.serverInfo = null;
         this.tools = [];
-        this.state = 'stopped';
+        this.state = cleanup?.terminationUnconfirmed ? 'failed' : 'stopped';
       }
       this.#emit({ state: 'start-failed', timestamp: new Date().toISOString(), errorClass: error?.name || 'Error' });
       throw error;
@@ -101,7 +101,6 @@ export class McpRuntimeSupervisor {
     this.#emit({ state: this.state, timestamp: new Date().toISOString() });
     const client = this.client;
     ++this.#generation;
-    this.client = null;
     this.#executor = null;
     this.tools = [];
     this.serverInfo = null;
@@ -116,10 +115,12 @@ export class McpRuntimeSupervisor {
         }
         this.lastExit = result;
       }
+      this.client = null;
       this.state = 'stopped';
       this.#emit({ state: this.state, timestamp: new Date().toISOString() });
       return this.status();
     } catch (error) {
+      this.client = client;
       if (this.state !== 'failed') this.state = 'failed';
       throw error;
     }
