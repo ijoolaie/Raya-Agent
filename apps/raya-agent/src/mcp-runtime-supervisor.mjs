@@ -1,18 +1,22 @@
+import path from 'node:path';
 import { DurableAuditStore } from './audit-store.mjs';
 import { McpStdioClient } from './mcp-stdio-client.mjs';
 import { ReadOnlyToolExecutor } from './read-only-executor.mjs';
+import { SingleInstanceLock } from './single-instance-lock.mjs';
 
 export class McpRuntimeSupervisor {
   #executor = null;
   #generation = 0;
+  #lock = null;
 
-  constructor({ mcp, auditDirectory, policy, auditOptions = {}, clientFactory = options => McpStdioClient.start(options), onLifecycle = () => {} } = {}) {
+  constructor({ mcp, auditDirectory, lockFile = path.join(auditDirectory || '.', 'runtime.lock'), policy, auditOptions = {}, clientFactory = options => McpStdioClient.start(options), onLifecycle = () => {} } = {}) {
     if (!mcp || typeof mcp.command !== 'string' || !Array.isArray(mcp.args) || typeof mcp.cwd !== 'string') throw new TypeError('MCP process configuration is required');
     if (!auditDirectory) throw new TypeError('Audit directory is required');
     if (!policy || typeof policy.evaluate !== 'function') throw new TypeError('Tool policy is required');
     if (typeof clientFactory !== 'function' || typeof onLifecycle !== 'function') throw new TypeError('Invalid supervisor callbacks');
     this.mcp = mcp;
     this.auditDirectory = auditDirectory;
+    this.lockFile = lockFile;
     this.policy = policy;
     this.auditOptions = auditOptions;
     this.clientFactory = clientFactory;
@@ -42,9 +46,11 @@ export class McpRuntimeSupervisor {
     this.state = 'starting';
     this.#emit({ state: this.state, timestamp: new Date().toISOString() });
     let client;
+    let lock;
     try {
       const auditStore = new DurableAuditStore({ directory: this.auditDirectory, ...this.auditOptions });
       await auditStore.initialize();
+      lock = await SingleInstanceLock.acquire(this.lockFile);
       client = this.clientFactory(this.mcp);
       const exitWatch = client.waitForExit?.();
       const serverInfo = await client.initialize();
@@ -52,6 +58,7 @@ export class McpRuntimeSupervisor {
       if (client.exited || this.#generation !== generation) throw new Error('MCP process exited during startup');
       if (!Array.isArray(tools) || tools.some(tool => !tool || typeof tool.name !== 'string')) throw new Error('MCP tool catalog is invalid');
 
+      this.#lock = lock;
       this.client = client;
       this.serverInfo = serverInfo;
       this.tools = tools;
@@ -65,9 +72,18 @@ export class McpRuntimeSupervisor {
     } catch (error) {
       let cleanup = null;
       if (client) cleanup = await client.close().catch(closeError => ({ terminationUnconfirmed: true, errorClass: closeError?.name || 'Error' }));
+      if (cleanup?.terminationUnconfirmed) {
+        this.#lock = lock;
+        this.client = client;
+      } else if (lock) {
+        try { await lock.release(); }
+        catch (releaseError) {
+          this.#lock = lock;
+          cleanup = { terminationUnconfirmed: true, errorClass: releaseError?.name || 'Error' };
+        }
+      }
       if (this.#generation === generation) {
         this.#executor = null;
-        this.client = cleanup?.terminationUnconfirmed ? client : null;
         this.lastExit = cleanup?.terminationUnconfirmed ? cleanup : this.lastExit;
         this.serverInfo = null;
         this.tools = [];
@@ -115,6 +131,10 @@ export class McpRuntimeSupervisor {
         }
         this.lastExit = result;
       }
+      if (this.#lock) {
+        await this.#lock.release();
+        this.#lock = null;
+      }
       this.client = null;
       this.state = 'stopped';
       this.#emit({ state: this.state, timestamp: new Date().toISOString() });
@@ -131,6 +151,7 @@ export class McpRuntimeSupervisor {
       state: this.state,
       pid: this.client?.pid ?? null,
       toolCount: this.tools.length,
+      instanceLockHeld: this.#lock !== null,
       lastExit: this.lastExit,
       toolExecutionEnabled: false,
       orchestrationEnabled: false

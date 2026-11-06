@@ -93,3 +93,26 @@ test('lifecycle observer failures cannot interrupt safe startup or shutdown', as
   assert.equal((await supervisor.start()).state, 'running');
   assert.equal((await supervisor.stop()).state, 'stopped');
 });
+
+test('single-instance lock excludes a second supervisor until clean shutdown', async t => {
+  const first = await setup(t);
+  const second = new McpRuntimeSupervisor({ mcp: first.mcp, auditDirectory: first.auditDirectory, policy: first.policy });
+  await first.start();
+  assert.equal(first.status().instanceLockHeld, true);
+  await assert.rejects(() => second.start(), error => error.code === 'RAYA_INSTANCE_LOCKED');
+  await first.stop();
+  assert.equal(first.status().instanceLockHeld, false);
+  assert.equal((await second.start()).state, 'running');
+  await second.stop();
+});
+
+test('stale or malformed lock is never automatically removed', async t => {
+  const supervisor = await setup(t);
+  const { writeFile, readFile } = await import('node:fs/promises');
+  const lockPath = path.join(supervisor.auditDirectory, 'runtime.lock');
+  const stale = JSON.stringify({ version: 1, pid: 99999999, token: 'unknown', createdAt: '2000-01-01T00:00:00.000Z' }) + '\n';
+  await writeFile(lockPath, stale, { flag: 'wx' });
+  await assert.rejects(() => supervisor.start(), error => error.code === 'RAYA_INSTANCE_LOCKED');
+  assert.equal(await readFile(lockPath, 'utf8'), stale);
+  assert.equal(supervisor.status().state, 'stopped');
+});
