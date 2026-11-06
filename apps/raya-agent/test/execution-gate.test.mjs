@@ -11,3 +11,23 @@ test('approval is bound to exact tool and canonical arguments and is one-time',(
 test('approval cannot be reused for changed args or another tool',()=>{ const ledger=new ApprovalLedger(); const req=ledger.create({toolName:'file_delete',args:{path:'x'}}); const grant=ledger.approve(req.id); assert.equal(ledger.consume({approvalId:req.id,token:grant.token,toolName:'file_delete',args:{path:'y'}}),false); assert.equal(ledger.consume({approvalId:req.id,token:grant.token,toolName:'file_read',args:{path:'x'}}),false); });
 test('expired and denied requests cannot be approved or consumed',()=>{ let now=1000; const ledger=new ApprovalLedger({ttlMs:1000,clock:()=>now}); const req=ledger.create({toolName:'process_start'}); now=2001; assert.throws(()=>ledger.approve(req.id),/expired/); const req2=ledger.create({toolName:'file_write'}); ledger.deny(req2.id); assert.throws(()=>ledger.approve(req2.id),/not pending/); });
 test('queue has a bounded capacity',()=>{ const ledger=new ApprovalLedger({maxPending:1}); ledger.create({toolName:'file_write'}); assert.throws(()=>ledger.create({toolName:'file_write'}),/queue is full/); });
+test('approval rejects non-JSON and cyclic argument values',()=>{
+ const ledger=new ApprovalLedger(); const cyclic={}; cyclic.self=cyclic;
+ assert.throws(()=>ledger.create({toolName:'file_write',args:{bad:undefined}}),/plain JSON/);
+ assert.throws(()=>ledger.create({toolName:'file_write',args:cyclic}),/acyclic JSON/);
+});
+test('approval request exposes the exact canonical arguments for review',()=>{
+ const ledger=new ApprovalLedger(); const req=ledger.create({toolName:'file_write',args:{z:1,a:'two'}});
+ assert.deepEqual(req.args,{a:'two',z:1});
+});
+test('interactive approval denies on EOF/cancellation',async()=>{
+ const { PassThrough }=await import('node:stream');
+ const input=new PassThrough(); const output=new PassThrough(); let displayed='';
+ output.on('data',chunk=>{displayed+=chunk.toString();});
+ const gate=new ExecutionGate(); const pending=gate.requestInteractiveApproval({toolName:'file_write',args:{path:'C:/tmp/a.txt'},summary:'Write file'},{input,output});
+ input.end();
+ const result=await pending;
+ assert.equal(result.approved,false);
+ assert.match(displayed,/file_write/);
+ assert.match(displayed,/C:\/tmp\/a.txt/);
+});
