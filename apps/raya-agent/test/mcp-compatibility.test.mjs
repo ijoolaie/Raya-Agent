@@ -15,6 +15,16 @@ test('accepts supported protocol and reports eligible tools without enabling exe
   assert.equal(result.tools[0].policyState, 'classified');
 });
 
+test('accepts the protocol version observed in the Raya MCP stability baseline', () => {
+  const result = assessMcpCompatibility({
+    initializeResult: { protocolVersion: '2025-11-25', serverInfo: { name: 'raya-mcp', version: '0.1.0' } },
+    tools: [],
+    policy
+  });
+  assert.equal(result.compatible, true);
+  assert.equal(result.protocolVersion, '2025-11-25');
+});
+
 test('rejects unsupported protocol and malformed server identity', () => {
   const result = assessMcpCompatibility({ initializeResult: { protocolVersion: '2099-01-01', serverInfo: { name: '', version: 2 } }, tools: [], policy });
   assert.equal(result.compatible, false);
