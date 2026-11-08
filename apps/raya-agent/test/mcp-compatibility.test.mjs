@@ -43,3 +43,10 @@ test('rejects oversized tool catalogs', () => {
   assert.equal(result.compatible, false);
   assert.ok(result.errors.includes('invalid-tool-catalog'));
 });
+
+test('counts allowlisted tools as disabled when approval or effect is not read-only', () => {
+  const restrictedPolicy = new ToolPolicy({ rules: { file_read: { risk: 'medium', approval: 'required', effect: 'read-only' } } });
+  const result = assessMcpCompatibility({ initializeResult, tools: [{ name: 'file_read', inputSchema: schema }], policy: restrictedPolicy });
+  assert.equal(result.eligibleReadOnlyCount, 0);
+  assert.equal(result.disabledToolCount, 1);
+});
