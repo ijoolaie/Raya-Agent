@@ -30,7 +30,7 @@ export function assessMcpCompatibility({ initializeResult, tools, policy, suppor
     serverInfo: serverInfo && typeof serverInfo === 'object' ? Object.freeze({ name: serverInfo.name ?? null, version: serverInfo.version ?? null }) : null,
     toolCount: Array.isArray(tools) ? tools.length : 0,
     eligibleReadOnlyCount: assessments.filter(item => SAFE_READ_ONLY_TOOLS.has(item.name) && item.schemaState === 'supported' && item.policyState === 'classified' && item.approval === 'not-required' && item.effect === 'read-only').length,
-    disabledToolCount: assessments.filter(item => !SAFE_READ_ONLY_TOOLS.has(item.name) || item.schemaState !== 'supported' || item.policyState !== 'classified').length,
+    disabledToolCount: assessments.filter(item => !(SAFE_READ_ONLY_TOOLS.has(item.name) && item.schemaState === 'supported' && item.policyState === 'classified' && item.approval === 'not-required' && item.effect === 'read-only')).length,
     errors: Object.freeze(errors),
     tools: Object.freeze(assessments)
   });
