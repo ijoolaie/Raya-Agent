@@ -10,7 +10,7 @@ export function parseRemoteMcpConfig(env = process.env) {
   if (typeof endpointValue !== 'string' || !endpointValue.trim() || endpointValue.length > MAX_ENDPOINT_LENGTH) {
     throw new TypeError('RAYA_MCP_ENDPOINT must be a non-empty URL no longer than 2048 characters');
   }
-  if (typeof credentialRef !== 'string' || !credentialRef.trim() || credentialRef.length > MAX_CREDENTIAL_REF_LENGTH || /[\\r\\n\\0]/.test(credentialRef)) {
+  if (typeof credentialRef !== 'string' || !credentialRef.trim() || credentialRef.length > MAX_CREDENTIAL_REF_LENGTH || /[\r\n\0]/.test(credentialRef)) {
     throw new TypeError('RAYA_MCP_CREDENTIAL_REF must be a non-empty secret-store reference, not a credential value');
   }
 
@@ -31,7 +31,7 @@ export function parseRemoteMcpConfig(env = process.env) {
   }
 
   return Object.freeze({
-    endpoint: endpoint.href.replace(/\\/$/, '') || endpoint.origin,
+    endpoint: endpoint.href.replace(/\/$/, '') || endpoint.origin,
     credentialRef: credentialRef.trim(),
     transport: 'streamable-http',
     secure,
