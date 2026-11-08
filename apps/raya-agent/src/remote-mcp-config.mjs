@@ -1,6 +1,7 @@
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const MAX_ENDPOINT_LENGTH = 2048;
 const MAX_CREDENTIAL_REF_LENGTH = 256;
+const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(['2025-06-18', '2025-11-25']);
 
 export function parseRemoteMcpConfig(env = process.env) {
   const endpointValue = env.RAYA_MCP_ENDPOINT;
@@ -9,7 +10,7 @@ export function parseRemoteMcpConfig(env = process.env) {
   if (typeof endpointValue !== 'string' || !endpointValue.trim() || endpointValue.length > MAX_ENDPOINT_LENGTH) {
     throw new TypeError('RAYA_MCP_ENDPOINT must be a non-empty URL no longer than 2048 characters');
   }
-  if (typeof credentialRef !== 'string' || !credentialRef.trim() || credentialRef.length > MAX_CREDENTIAL_REF_LENGTH || /[\r\n\0]/.test(credentialRef)) {
+  if (typeof credentialRef !== 'string' || !credentialRef.trim() || credentialRef.length > MAX_CREDENTIAL_REF_LENGTH || /[\\r\\n\\0]/.test(credentialRef)) {
     throw new TypeError('RAYA_MCP_CREDENTIAL_REF must be a non-empty secret-store reference, not a credential value');
   }
 
@@ -30,10 +31,10 @@ export function parseRemoteMcpConfig(env = process.env) {
   }
 
   return Object.freeze({
-    endpoint: endpoint.href.replace(/\/$/, '') || endpoint.origin,
+    endpoint: endpoint.href.replace(/\\/$/, '') || endpoint.origin,
     credentialRef: credentialRef.trim(),
     transport: 'streamable-http',
     secure,
-    protocolVersions: Object.freeze(['2025-06-18'])
+    protocolVersions: SUPPORTED_PROTOCOL_VERSIONS
   });
 }
