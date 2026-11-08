@@ -1,7 +1,7 @@
 import { validateToolSchema } from './tool-arguments.mjs';
 import { SAFE_READ_ONLY_TOOLS } from './read-only-executor.mjs';
 
-const DEFAULT_PROTOCOL_VERSIONS = Object.freeze(['2025-06-18']);
+const DEFAULT_PROTOCOL_VERSIONS = Object.freeze(['2025-06-18', '2025-11-25']);
 const MAX_TOOLS = 500;
 
 export function assessMcpCompatibility({ initializeResult, tools, policy, supportedProtocolVersions = DEFAULT_PROTOCOL_VERSIONS } = {}) {
