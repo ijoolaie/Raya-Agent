@@ -8,7 +8,7 @@ Raya Agent is an MCP client. It must connect to the independently running Raya M
 
 ## Required service contract
 
-1. **Standard transport:** MCP Streamable HTTP using the agreed supported protocol version (initial Agent baseline: `2025-06-18`). Do not introduce a proprietary JSON envelope or custom tool-call route.
+1. **Standard transport:** MCP Streamable HTTP using a mutually supported protocol version. The current Agent compatibility gate recognizes `2025-06-18` and `2025-11-25`; the inspected Raya MCP stability baseline identifies `2025-11-25` as the server version. The existing stdio development adapter still requests `2025-06-18`; that does not establish remote HTTP compatibility. Before production HTTP integration, explicitly negotiate and test `2025-11-25` against the independently running service, and fail closed if the negotiated version is not in the tested supported set. Do not introduce a proprietary JSON envelope or custom tool-call route.
 2. **Authenticated endpoint:** one documented HTTPS MCP endpoint. Authenticate every transport request. Never accept credentials in URLs, query strings, tool arguments or logs. Reject missing, invalid, expired, revoked and wrong-audience credentials before dispatching MCP methods.
 3. **Distinct principals:** issue a separate revocable credential for `raya-agent` and for the ChatGPT connection. Resolve the authenticated principal server-side; never trust a client-supplied identity header or session metadata as identity.
 4. **Per-principal authorization:** enforce tool grants, workspace roots, capability flags, quotas and sensitive-operation permissions on the MCP server for every invocation. A global `tools/list` catalog is acceptable only if invocation authorization is still enforced per principal. Agent-side policy is an additional gate, not a substitute.
@@ -40,7 +40,8 @@ Before implementing/enabling the production HTTP adapter, the Agent needs:
 - the principal and scope model for `raya-agent`;
 - session TTL, concurrency and restart/error semantics;
 - a non-production test endpoint or repeatable integration-test harness with separate credentials for two principals;
-- the expected server name/version and a sample `initialize` plus `tools/list` response.
+- the expected server name/version and a sample `initialize` plus `tools/list` response;
+- a successful compatibility test using the server's observed `2025-11-25` protocol version.
 
 No credential values should be sent through this document or chat logs. Supply them only through the agreed secret-store provisioning process.
 
