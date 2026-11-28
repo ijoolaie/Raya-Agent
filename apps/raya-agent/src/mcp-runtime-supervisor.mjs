@@ -3,6 +3,7 @@ import { DurableAuditStore } from './audit-store.mjs';
 import { McpStdioClient } from './mcp-stdio-client.mjs';
 import { ReadOnlyToolExecutor } from './read-only-executor.mjs';
 import { SingleInstanceLock } from './single-instance-lock.mjs';
+import { assessMcpCompatibility } from './mcp-compatibility.mjs';
 
 export class McpRuntimeSupervisor {
   #executor = null;
@@ -25,6 +26,7 @@ export class McpRuntimeSupervisor {
     this.client = null;
     this.serverInfo = null;
     this.tools = [];
+    this.compatibility = null;
     this.lastExit = null;
     this.transition = Promise.resolve();
   }
@@ -53,19 +55,21 @@ export class McpRuntimeSupervisor {
       lock = await SingleInstanceLock.acquire(this.lockFile);
       client = this.clientFactory(this.mcp);
       const exitWatch = client.waitForExit?.();
-      const serverInfo = await client.initialize();
+      const initializeResult = await client.initialize();
       const tools = await client.listTools();
       if (client.exited || this.#generation !== generation) throw new Error('MCP process exited during startup');
-      if (!Array.isArray(tools) || tools.some(tool => !tool || typeof tool.name !== 'string')) throw new Error('MCP tool catalog is invalid');
+      const compatibility = assessMcpCompatibility({ initializeResult, tools, policy: this.policy });
+      if (!compatibility.compatible) throw new Error('MCP service is incompatible: ' + compatibility.errors.join(', '));
 
       this.#lock = lock;
       this.client = client;
-      this.serverInfo = serverInfo;
+      this.serverInfo = initializeResult;
       this.tools = tools;
+      this.compatibility = compatibility;
       this.auditStore = auditStore;
       this.#executor = new ReadOnlyToolExecutor({ client, tools, policy: this.policy, audit: event => auditStore.append(event) });
       this.state = 'running';
-      this.#emit({ state: this.state, timestamp: new Date().toISOString(), pid: client.pid, toolCount: tools.length });
+      this.#emit({ state: this.state, timestamp: new Date().toISOString(), pid: client.pid, toolCount: tools.length, eligibleReadOnlyCount: compatibility.eligibleReadOnlyCount });
 
       if (exitWatch) exitWatch.then(result => this.#handleUnexpectedExit(client, generation, result)).catch(() => {});
       return this.status();
@@ -87,6 +91,7 @@ export class McpRuntimeSupervisor {
         this.lastExit = cleanup?.terminationUnconfirmed ? cleanup : this.lastExit;
         this.serverInfo = null;
         this.tools = [];
+        this.compatibility = null;
         this.state = cleanup?.terminationUnconfirmed ? 'failed' : 'stopped';
       }
       this.#emit({ state: 'start-failed', timestamp: new Date().toISOString(), errorClass: error?.name || 'Error' });
@@ -101,6 +106,7 @@ export class McpRuntimeSupervisor {
     this.client = null;
     this.serverInfo = null;
     this.tools = [];
+    this.compatibility = null;
     this.state = 'failed';
     this.#emit({ state: 'failed', timestamp: new Date().toISOString(), exitCode: result?.code ?? null, signal: result?.signal ?? null, errorClass: result?.error?.name });
   }
@@ -120,6 +126,7 @@ export class McpRuntimeSupervisor {
     this.#executor = null;
     this.tools = [];
     this.serverInfo = null;
+    this.compatibility = null;
     try {
       if (client) {
         const result = await client.close();
@@ -151,6 +158,7 @@ export class McpRuntimeSupervisor {
       state: this.state,
       pid: this.client?.pid ?? null,
       toolCount: this.tools.length,
+      compatibility: this.compatibility ? Object.freeze({ compatible: this.compatibility.compatible, protocolVersion: this.compatibility.protocolVersion, serverInfo: this.compatibility.serverInfo, eligibleReadOnlyCount: this.compatibility.eligibleReadOnlyCount, disabledToolCount: this.compatibility.disabledToolCount }) : null,
       instanceLockHeld: this.#lock !== null,
       lastExit: this.lastExit,
       toolExecutionEnabled: false,
