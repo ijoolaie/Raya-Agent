@@ -46,7 +46,7 @@ test('rejects embedded credentials, query strings and fragments', () => {
 });
 
 test('requires a non-empty credential reference and rejects line breaks', () => {
-  for (const credentialRef of ['', '   ', 'ref\\nforged']) {
+  for (const credentialRef of ['', '   ', 'ref\nforged']) {
     assert.throws(() => parseRemoteMcpConfig({
       RAYA_MCP_ENDPOINT: 'https://mcp.example.test/mcp',
       RAYA_MCP_CREDENTIAL_REF: credentialRef

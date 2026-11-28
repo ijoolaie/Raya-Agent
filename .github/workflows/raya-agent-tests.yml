@@ -22,6 +22,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install Raya MCP dependencies
+        working-directory: packages/raya-mcp
+        run: npm ci
+
       - name: Run Raya Agent test suite
         working-directory: apps/raya-agent
         run: npm test

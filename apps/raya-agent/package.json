@@ -10,7 +10,7 @@
     "stop": "node src/index.mjs stop",
     "inspect": "node src/index.mjs inspect",
     "inspect-mcp": "node src/inspect-mcp.mjs",
-    "test": "node --test"
+    "test": "node test/run-tests.mjs"
   },
   "engines": {
     "node": ">=22"
